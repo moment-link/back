@@ -2,12 +2,14 @@ package com.momentlink.api.storage.port.`in`
 
 import com.momentlink.api.common.web.CommonResponse
 import com.momentlink.api.common.web.CommonResponse.Companion.success
+import com.momentlink.api.common.web.OAuthRedirectResolver
 import com.momentlink.api.storage.application.StorageService
 import com.momentlink.api.storage.dto.StorageConnectReqDto
 import com.momentlink.api.storage.dto.StorageConnectResDto
 import com.momentlink.api.storage.dto.StorageDisconnectResDto
 import com.momentlink.api.storage.dto.StorageStatusResDto
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.time.Duration
@@ -24,6 +27,7 @@ import java.time.Instant
 @RequestMapping("/api/v1/events/{eventId}/storage")
 class StorageController(
     private val storageService: StorageService,
+    private val redirectResolver: OAuthRedirectResolver,
 ) {
 
     @Operation(
@@ -34,8 +38,9 @@ class StorageController(
     fun connect(
         @PathVariable eventId: Long,
         @RequestBody req: StorageConnectReqDto,
+        @Parameter(hidden = true) @RequestHeader(HttpHeaders.ORIGIN, required = false) origin: String?,
     ): ResponseEntity<CommonResponse<StorageConnectResDto>> {
-        val result = storageService.connect(eventId, req)
+        val result = storageService.connect(eventId, req, redirectResolver.forOrigin(origin))
         val cookie = StorageStateCookie.create(result.state, Duration.between(Instant.now(), result.expiresAt))
         return ResponseEntity.ok()
             .header(HttpHeaders.SET_COOKIE, cookie.toString())

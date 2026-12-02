@@ -11,6 +11,8 @@ import com.momentlink.api.common.LogSanitizer
 import com.momentlink.api.common.web.CommonResponse
 import com.momentlink.api.common.web.CommonResponse.Companion.success
 import com.momentlink.api.common.web.ErrorCode
+import com.momentlink.api.common.web.OAuthRedirectResolver
+import com.momentlink.api.common.web.OAuthRedirectTarget
 import com.momentlink.api.common.web.REFRESH_TOKEN_COOKIE_NAME
 import com.momentlink.api.common.web.TokenCookie
 import com.momentlink.api.common.web.TokenCookieProvider
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.CookieValue
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -39,6 +42,7 @@ class AuthController(
     private val stateStore: OAuthLoginStateStore,
     private val cookieProvider: TokenCookieProvider,
     private val properties: AuthProperties,
+    private val redirectResolver: OAuthRedirectResolver,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -54,10 +58,12 @@ class AuthController(
     )
     @GetMapping("/login")
     fun login(
-        @RequestParam(defaultValue = "GOOGLE") provider: LoginProvider
+        @RequestParam(defaultValue = "GOOGLE") provider: LoginProvider,
+        @Parameter(hidden = true)
+        @RequestHeader(name = HttpHeaders.ORIGIN, required = false) origin: String?,
     ): ResponseEntity<Void> {
         val state = stateStore.issue(provider)
-        val authorizationUrl = authService.createAuthorizationUrl(provider, state)
+        val authorizationUrl = authService.createAuthorizationUrl(provider, state, redirectResolver.forOrigin(origin))
 
         return ResponseEntity.status(HttpStatus.FOUND)
             .header(HttpHeaders.SET_COOKIE, stateCookie(state, stateStore.ttl).toString())
@@ -81,7 +87,7 @@ class AuthController(
      */
     @Operation(
         summary = "Google OAuth 콜백",
-        description = "Google 인증 후 브라우저가 호출하는 경로입니다. state 검증 및 로그인 처리 후 Refresh Token 쿠키를 설정하고 프론트 콜백 페이지로 리다이렉트합니다.",
+        description = "Google 인증 후 state를 검증하고 Refresh Token 쿠키를 설정합니다. 운영에서 시작한 로그인은 운영 프론트로, 로컬 Vite 프록시에서 시작한 로그인은 로컬 프론트로 돌아갑니다.",
     )
     @GetMapping("/callback/{provider}")
     fun callback(
@@ -90,6 +96,8 @@ class AuthController(
         @RequestParam(required = false) state: String?,
         @RequestParam(required = false) error: String?,
         @CookieValue(name = "oauth_login_state", required = false) cookieState: String?,
+        @Parameter(hidden = true)
+        @RequestHeader(name = HttpHeaders.ORIGIN, required = false) origin: String?,
         response: HttpServletResponse,
     ): ResponseEntity<Void>  {
         // 로그인 실패 여부와 상관 없이 브라우저 쿠키 삭제.
@@ -99,18 +107,20 @@ class AuthController(
         )
 
         // 브라우저가 직접 여는 경로라 실패해도 JSON 대신 프론트 콜백 화면으로 돌려보낸다.
+        val target = redirectResolver.forOrigin(origin)
+        val frontendRedirectUrl = target.resolve(properties.successRedirectUrl)
         val loginCookie = try {
-            loginByCallback(provider, code, state, error, cookieState)
+            loginByCallback(provider, code, state, error, cookieState, target)
         } catch (ex: BusinessException) {
             log.warn("[{}] OAuth 콜백 실패 - {}", ex.errorCode.code, ex.reason ?: ex.errorCode.message)
             return ResponseEntity.status(HttpStatus.FOUND)
-                .location(failureRedirectUri(ex.errorCode))
+                .location(failureRedirectUri(frontendRedirectUrl, ex.errorCode))
                 .build()
         }
 
         return ResponseEntity.status(HttpStatus.FOUND)
             .header(HttpHeaders.SET_COOKIE, loginCookie.toString())
-            .location(URI.create(properties.successRedirectUrl))
+            .location(URI.create(frontendRedirectUrl))
             .build()
     }
 
@@ -120,6 +130,7 @@ class AuthController(
         state: String?,
         error: String?,
         cookieState: String?,
+        target: OAuthRedirectTarget,
     ): ResponseCookie {
         stateStore.validateAndConsume(provider.uppercase(), state, cookieState)
 
@@ -134,7 +145,7 @@ class AuthController(
             throw BusinessException(ErrorCode.OAUTH_LOGIN_FAILED, reason = "인증 코드 없음")
         }
 
-        val loginResResult = authService.getUserAndLogin(LoginProvider.valueOf(provider.uppercase()), code)
+        val loginResResult = authService.getUserAndLogin(LoginProvider.valueOf(provider.uppercase()), code, target)
         return cookieProvider.create(
             TokenCookie.REFRESH_TOKEN,
             loginResResult.refreshToken,
@@ -142,10 +153,10 @@ class AuthController(
         )
     }
 
-    private fun failureRedirectUri(errorCode: ErrorCode): URI =
-        UriComponentsBuilder.fromUriString(properties.successRedirectUrl)
+    private fun failureRedirectUri(frontendRedirectUrl: String, errorCode: ErrorCode): URI =
+        UriComponentsBuilder.fromUriString(frontendRedirectUrl)
             .queryParam("error", errorCode.code)
-            .build()
+            .build(true)
             .toUri()
 
 

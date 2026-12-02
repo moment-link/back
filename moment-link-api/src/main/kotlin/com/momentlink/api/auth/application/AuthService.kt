@@ -3,6 +3,7 @@ package com.momentlink.api.auth.application
 import com.momentlink.api.auth.application.dto.LoginResResult
 import com.momentlink.api.auth.common.BusinessException
 import com.momentlink.api.common.web.ErrorCode
+import com.momentlink.api.common.web.OAuthRedirectTarget
 import com.momentlink.api.auth.application.dto.RefreshResResult
 import com.momentlink.api.auth.application.login.OAuthLoginClient
 import com.momentlink.domain.common.RefreshToken
@@ -34,12 +35,12 @@ class AuthService(
         clients.associateBy { it.provider }
 
     // 로그인 url 제공
-    fun createAuthorizationUrl(provider: LoginProvider, state: String): String =
-        resolveClient(provider).createAuthorizationUrl(state)
+    fun createAuthorizationUrl(provider: LoginProvider, state: String, target: OAuthRedirectTarget): String =
+        resolveClient(provider).createAuthorizationUrl(state, target)
 
     // 유저 create or find 후 인증token 반환
-    fun getUserAndLogin(provider:LoginProvider, code: String): LoginResResult {
-        val email = resolveClient(provider).getUserProfile(code).email.trim().lowercase()
+    fun getUserAndLogin(provider: LoginProvider, code: String, target: OAuthRedirectTarget): LoginResResult {
+        val email = resolveClient(provider).getUserProfile(code, target).email.trim().lowercase()
         return authLoginService.login(email, provider)
     }
 

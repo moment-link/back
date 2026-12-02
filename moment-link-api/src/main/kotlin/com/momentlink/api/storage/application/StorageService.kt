@@ -4,6 +4,7 @@ import com.momentlink.api.auth.common.BusinessException
 import com.momentlink.api.common.LogSanitizer
 import com.momentlink.api.common.security.TokenCipher
 import com.momentlink.api.common.web.ErrorCode
+import com.momentlink.api.common.web.OAuthRedirectTarget
 import com.momentlink.api.event.application.HostEventReader
 import com.momentlink.api.event.port.out.EventRepository
 import com.momentlink.api.storage.dto.StorageConnectReqDto
@@ -38,27 +39,28 @@ class StorageService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     // 기존 연결은 OAuth가 성공할 때까지 그대로 둔다. 재인증도 같은 흐름을 쓴다.
-    fun connect(eventId: Long, req: StorageConnectReqDto): StorageConnectResult {
+    fun connect(eventId: Long, req: StorageConnectReqDto, target: OAuthRedirectTarget): StorageConnectResult {
         val event = hostEventReader.getOwned(eventId)
         if (req.provider != StorageProvider.GOOGLE_DRIVE) {
             throw BusinessException(ErrorCode.UNSUPPORTED_STORAGE_PROVIDER)
         }
         val state = stateStore.issue(event.userId, event.requiredId(), req.provider)
-        return StorageConnectResult(driveClient.createAuthorizationUrl(state.state), state.expiresAt, state.state)
+        val authorizationUrl = driveClient.createAuthorizationUrl(state.state, target)
+        return StorageConnectResult(authorizationUrl, state.expiresAt, state.state)
     }
 
     fun consumeState(provider: String, state: String?, cookieState: String?): StorageConnectState =
         stateStore.consume(provider, state, cookieState)
 
     // 토큰 교환(네트워크)은 트랜잭션 밖에서 하고 저장만 짧게 묶는다.
-    fun completeConnection(connectState: StorageConnectState, code: String?, error: String?) {
+    fun completeConnection(connectState: StorageConnectState, code: String?, error: String?, target: OAuthRedirectTarget) {
         if (error != null) {
             throw BusinessException(ErrorCode.STORAGE_CONNECT_FAILED, reason = "error=${LogSanitizer.sanitize(error)}")
         }
         if (code.isNullOrBlank()) {
             throw BusinessException(ErrorCode.STORAGE_CONNECT_FAILED, reason = "인증 코드 없음")
         }
-        val grant = driveClient.exchangeCode(code)
+        val grant = driveClient.exchangeCode(code, target)
         transactionTemplate.executeWithoutResult { saveConnection(connectState, grant) }
     }
 

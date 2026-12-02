@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.momentlink.api.auth.application.dto.GoogleUserRes
 import com.momentlink.api.auth.common.BusinessException
 import com.momentlink.api.common.web.ErrorCode
+import com.momentlink.api.common.web.OAuthRedirectTarget
 import com.momentlink.api.storage.application.StorageProperties
 import com.momentlink.domain.media.TransferFailureType
 import org.springframework.http.MediaType
@@ -46,10 +47,10 @@ class GoogleDriveOAuthClient(
         .build()
 
     // refresh_token을 받으려면 offline + consent가 필요하다.
-    fun createAuthorizationUrl(state: String): String =
+    fun createAuthorizationUrl(state: String, target: OAuthRedirectTarget): String =
         UriComponentsBuilder.fromUriString(drive.authorizationUri)
             .queryParam("client_id", drive.clientId)
-            .queryParam("redirect_uri", drive.redirectUri)
+            .queryParam("redirect_uri", target.resolve(drive.redirectUri))
             .queryParam("response_type", "code")
             .queryParam("scope", "openid email $DRIVE_FILE_SCOPE")
             .queryParam("access_type", "offline")
@@ -57,11 +58,11 @@ class GoogleDriveOAuthClient(
             .queryParam("state", state)
             .build().encode().toUriString()
 
-    fun exchangeCode(code: String): DriveGrant {
+    fun exchangeCode(code: String, target: OAuthRedirectTarget): DriveGrant {
         val token = try {
             requestToken(form("authorization_code").apply {
                 add("code", code)
-                add("redirect_uri", drive.redirectUri)
+                add("redirect_uri", target.resolve(drive.redirectUri))
             })
         } catch (ex: RestClientResponseException) {
             throw BusinessException(ErrorCode.STORAGE_CONNECT_FAILED, reason = "Google token ${ex.statusCode.value()}")

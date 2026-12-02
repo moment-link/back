@@ -90,7 +90,8 @@ class SecurityConfig(
         val config = CorsConfiguration().apply {
             allowedOrigins = listOf(
                 "http://localhost:5173",
-                "https://localhost:5173"
+                "https://localhost:5173",
+                "https://momentlink.org"
             )
 
             allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")

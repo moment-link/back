@@ -52,6 +52,6 @@ variable "mysql_engine_version" {
 }
 variable "media_cors_origins" {
   type        = list(string)
-  default     = ["https://localhost:5173"]
+  default     = ["https://localhost:5173", "https://momentlink.org"]
   description = "Frontend origins allowed to PUT/GET media through presigned URLs."
 }

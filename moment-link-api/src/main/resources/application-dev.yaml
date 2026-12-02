@@ -9,6 +9,9 @@ spring:
 server:
   forward-headers-strategy: framework
 
+oauth:
+  local-proxy-origin: https://localhost:5173
+
 auth:
   oauth:
     google:

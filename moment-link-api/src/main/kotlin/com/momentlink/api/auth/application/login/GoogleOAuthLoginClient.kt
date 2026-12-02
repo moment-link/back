@@ -6,6 +6,7 @@ import com.momentlink.api.auth.application.dto.OAuthUserProfile
 import com.momentlink.api.auth.application.provider.GoogleOAuthProperties
 import com.momentlink.api.auth.common.BusinessException
 import com.momentlink.api.common.web.ErrorCode
+import com.momentlink.api.common.web.OAuthRedirectTarget
 import com.momentlink.domain.user.LoginProvider
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
@@ -25,18 +26,18 @@ class GoogleOAuthLoginClient(
     override val provider: LoginProvider
         = LoginProvider.GOOGLE
 
-    override fun createAuthorizationUrl(state: String): String =
+    override fun createAuthorizationUrl(state: String, target: OAuthRedirectTarget): String =
         UriComponentsBuilder
             .fromUriString(properties.authorizationUri)
             .queryParam("client_id", properties.clientId)
-            .queryParam("redirect_uri", properties.redirectUri)
+            .queryParam("redirect_uri", target.resolve(properties.redirectUri))
             .queryParam("response_type", "code")
             .queryParam("scope", "openid email profile")
             .queryParam("state", state)
             .build().encode().toUriString()
 
-    override fun getUserProfile(code: String): OAuthUserProfile {
-        val accessToken = exchangeCode(code)
+    override fun getUserProfile(code: String, target: OAuthRedirectTarget): OAuthUserProfile {
+        val accessToken = exchangeCode(code, target.resolve(properties.redirectUri))
 
         val googleUser = rejectedByGoogle("userinfo") {
             restClient.get()
@@ -56,12 +57,12 @@ class GoogleOAuthLoginClient(
         )
     }
 
-    private fun exchangeCode(code: String):String {
+    private fun exchangeCode(code: String, redirectUri: String): String {
         val form = LinkedMultiValueMap<String, String>().apply {
             add("grant_type", "authorization_code")
             add("client_id", properties.clientId)
             add("client_secret", properties.clientSecret)
-            add("redirect_uri", properties.redirectUri)
+            add("redirect_uri", redirectUri)
             add("code", code)
         }
 
